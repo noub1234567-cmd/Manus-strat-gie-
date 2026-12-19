@@ -71,6 +71,12 @@ export default function GameView({ game: g, mission, onEnd, onQuit }: Props) {
     g.msg(`${historicalEvent.title}: ${choice.label}`, 'good');
     setHistoricalEvent(null); bump();
   };
+  useEffect(() => {
+    const pre = mission?.historicalEvents?.find(e => e.timing === 'pre_mission' && !g.historicalResolved.has(e.id));
+    if (pre) { g.paused = true; setHistoricalEvent(pre); }
+    // A pre-mission event is intentionally presented before the first playable frame.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g, mission]);
   const setMode = useCallback((m: Mode) => {
     setModeS(m); modeRef.current = m; ui.current.line = null; ghostTile.current = null;
     if (m.kind === 'place') { const r = rr.current!, [x, y] = r.groundAt(r.W / 2, r.H / 2.2), s = BUILDINGS[m.type!].size; setGhost(Math.round(x - s / 2), Math.round(y - s / 2)); } else ui.current.ghost = null;

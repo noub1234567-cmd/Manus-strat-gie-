@@ -79,6 +79,7 @@ export function CampaignMenu({ save, setDiff, onPick, onBack, onReset }: { save:
                 return <button key={m.id} disabled={!un} onClick={() => onPick(m)} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${un ? 'border-slate-600 bg-slate-800/80 hover:border-amber-400' : 'border-slate-800 bg-slate-900/60 opacity-50'}`}>
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-900/60 text-lg font-bold text-amber-200">{un ? `${m.chapter}.${m.n}` : '🔒'}</span>
                   <span className="flex-1"><span className="block font-bold text-amber-100">{m.title}</span><span className="block text-xs text-slate-400">{m.summary}</span>
+                    <span className="mt-0.5 block text-[11px] text-amber-300">{m.historicalEvents?.length ? `📜 ${m.historicalEvents.length} historical decision${m.historicalEvents.length > 1 ? 's' : ''}` : ''}</span>
                     {rec && <span className="mt-0.5 block text-[11px] text-emerald-400">✔ Completed on {DIFF[rec.diff]} · ⭐ {rec.bonus.length}/{opt} bonus · best {Math.floor(rec.time / 60)}m{Math.floor(rec.time % 60)}s</span>}</span>
                   {un && <span className="text-xl">{rec ? '↻' : '▶'}</span>}
                 </button>;
@@ -104,6 +105,7 @@ export function Briefing({ m, diff, onStart, onBack }: { m: Mission; diff: numbe
         <div className="rounded-xl bg-black/40 p-3"><b className="text-sky-300">Optional objectives</b><ul className="mt-1 space-y-1 text-sm text-sky-100">{m.objectives.filter(o => o.optional).map(o => <li key={o.id}>⭐ {o.text}</li>)}{!m.objectives.some(o => o.optional) && <li className="text-slate-500">None</li>}</ul></div>
       </div>
       <div className="mt-3 rounded-xl bg-black/30 p-3 text-sm text-slate-300">💡 {m.hint}<br /><span className="text-xs text-slate-500">Enemies: {m.others.filter(o => o.team !== 0).map(o => o.name).join(', ')}{m.others.some(o => o.team === 0) ? ` · Allies: ${m.others.filter(o => o.team === 0).map(o => o.name).join(', ')}` : ''}</span></div>
+      {m.historicalEvents?.length ? <div className="mt-3 rounded-xl border border-amber-700/60 bg-amber-950/30 p-3 text-sm text-amber-100"><b>📜 Historical decisions</b><div className="mt-1 space-y-1 text-xs text-amber-200/80">{m.historicalEvents.map(e => <div key={e.id}>• {e.title} <span className="text-slate-400">({e.timing.replace('_', ' ')})</span></div>)}</div><div className="mt-2 text-[11px] text-slate-400">The battle pauses while you choose. Some consequences carry into future missions.</div></div> : null}
       <Gold onClick={onStart} className="mt-5 w-full text-lg">⚔️ Begin Mission</Gold>
     </Shell>
   );
