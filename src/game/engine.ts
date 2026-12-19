@@ -23,7 +23,7 @@ export interface Scenario {
   objectives: Objective[]; update: (g: Game, dt: number) => void; failText?: string; timer?: number; timerLabel?: string;
   flags: Record<string, number>;
 }
-export interface GameOpts { map: MapSpec; players: PlayerSetup[]; mode: 'skirmish' | 'campaign'; difficulty: 0 | 1 | 2; defaultStart: boolean; label?: string }
+export interface GameOpts { map: MapSpec; players: PlayerSetup[]; mode: 'skirmish' | 'campaign'; difficulty: 0 | 1 | 2; defaultStart: boolean; label?: string; historicalFlags?: Record<string, number> }
 
 export class Game {
   w: number; h: number; map: MapData; terrain: Uint8Array; level: Uint8Array;
@@ -36,6 +36,8 @@ export class Game {
   hashW: number; hash: Unit[][] = []; generals: Unit[] = []; litBeacons: Building[] = []; motiv: Building[] = [];
   alerts: { x: number; y: number; until: number; stamp: number }[] = [];
   scenario: Scenario | null = null; events: { t: number; fn: (g: Game) => void; done: boolean }[] = [];
+  historicalFlags: Record<string, number>;
+  historicalResolved = new Set<string>();
   me = 0; label = ''; popT = 0; visT = 0; winT = 0; trapT = 0; zoneT = 0; auraT = 0; revealT: { x: number; y: number; r: number; until: number }[] = [];
   ping: { x: number; y: number; t: number } | null = null; stamp = 1; killsByMe = 0; tick = 0; pathBudget = 0; noFog = false;
 
@@ -43,6 +45,7 @@ export class Game {
     this.map = generateMap(o.map);
     this.w = this.map.w; this.h = this.map.h; this.terrain = this.map.terrain; this.level = this.map.level;
     this.mode = o.mode; this.difficulty = o.difficulty; this.label = o.label || '';
+    this.historicalFlags = { ...(o.historicalFlags || {}) };
     this.grid = new Uint8Array(this.w * this.h); this.occ = new Int32Array(this.w * this.h);
     this.hashW = Math.ceil(this.w / 3);
     for (let i = 0; i < this.hashW * this.hashW; i++) this.hash.push([]);

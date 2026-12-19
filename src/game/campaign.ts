@@ -34,6 +34,7 @@ export interface EventChoice {
 export interface HistoricalEvent {
   id: string;
   timing: HistoricalEventTiming;
+  triggerAtSeconds?: number;
   title: string;
   description: string;
   choices: ReadonlyArray<EventChoice>;
@@ -154,6 +155,7 @@ export interface EnemyDef { name: string; color: string; team: number; style: AI
 export interface Mission {
   id: string; chapter: number; n: number; title: string; summary: string; intro: string[]; outro: string[]; map: MapSpec;
   startAge: number; res: Cost; techs?: string[]; others: EnemyDef[]; objectives: OD[]; hint: string;
+  historicalEvents?: ReadonlyArray<HistoricalEvent>;
   setup: (g: Game, ds: number) => void;
 }
 export const CHAPTERS = [
@@ -223,6 +225,7 @@ const BLUE = '#3b82f6', RED = '#ef4444', GREEN = '#22c55e';
 export const MISSIONS: Mission[] = [
   {
     id: 'c1m1', chapter: 1, n: 1, title: 'Ashes of the Border', summary: 'Rebuild a ruined settlement and survive bandit raids.',
+    historicalEvents: [{ ...HISTORICAL_EVENTS[0], triggerAtSeconds: 0 }],
     intro: ['The border village of Aldermere lies in ashes. Bandits, emboldened by the king\'s silence, have burned the granaries and scattered the garrison.', 'You are all that remains of its council. Gather wood, raise houses and plant farms — the bandits will return.'],
     outro: ['The raiders retreat into the hills. Aldermere stands, small but defiant.', 'Word of your stand spreads. Refugees and rumours both arrive: something larger is moving against the Kingdom.'],
     hint: 'Select workers and tap trees to chop. Open the Build menu (🔨) to place houses and farms.',
@@ -284,6 +287,7 @@ export const MISSIONS: Mission[] = [
   },
   {
     id: 'c2m1', chapter: 2, n: 1, title: 'Beyond the River', summary: 'Capture the ford and the watch hill. Beware hidden traps — use your scouts.',
+    historicalEvents: [{ ...HISTORICAL_EVENTS[1], triggerAtSeconds: 150 }, HISTORICAL_EVENTS[2]],
     intro: ['With Highmere secure, the Kingdom must take the initiative. Beyond the Silverrun river lies Stonebridge Ford — the gateway to the eastern provinces.', 'Take the ford and the Watch Hill above it. The enemy has buried traps along the road; a scout can sniff them out.'],
     outro: ['The ford is yours, and the hill beacon burns in your colours.', 'Allied marsh-folk send word: they are being raided by a second enemy host and beg for aid.'],
     hint: 'Move military units onto the glowing capture zones. Scouts (Stable) reveal hidden traps within 6 tiles.',
@@ -413,11 +417,11 @@ export const MISSIONS: Mission[] = [
     },
   },
 ];
-export function buildMissionGame(m: Mission, diff: 0 | 1 | 2): Game {
+export function buildMissionGame(m: Mission, diff: 0 | 1 | 2, historicalFlags: Record<string, number> = {}): Game {
   const ds = [0.75, 1, 1.35][diff];
   const players: PlayerSetup[] = [{ name: 'Your Kingdom', color: BLUE, team: 0, res: scaleRes(m.res, diff), age: m.startAge, techs: m.techs }];
   for (const o of m.others) players.push({ name: o.name, color: o.color, team: o.team, ai: ai(o, diff), res: scaleRes(o.res || { food: 400, wood: 400, stone: 200, gold: 200 }, o.team === 1 ? 1 : 1), age: o.age ?? m.startAge, techs: [] });
-  const g = new Game({ map: m.map, players, mode: 'campaign', difficulty: diff, defaultStart: false, label: m.title });
+  const g = new Game({ map: m.map, players, mode: 'campaign', difficulty: diff, defaultStart: false, label: m.title, historicalFlags });
   m.setup(g, ds);
   g.scenario = makeScenario(m, g);
   g.recalcPop();
@@ -436,7 +440,7 @@ function makeScenario(m: Mission, g: Game): Scenario {
   });
   let acc = 0, won = false;
   const sc: Scenario = {
-    objectives: objs, flags: {},
+    objectives: objs, flags: { ...g.historicalFlags },
     update(g, dt) {
       acc += dt; if (acc < 0.5 || won) return; acc = 0;
       const p = g.players[0];
