@@ -5,11 +5,26 @@ import { AGES, BUILDINGS, UNITS } from '../game/data';
 import { canAfford, pay } from '../game/economy';
 import { contextOrder, isMil, setOrder, Hit } from '../game/units';
 import { RES, RES_ICON, Unit } from '../game/types';
-import type { Mission } from '../game/campaign';
+import type { EventChoice, EventEffect, HistoricalEvent, Mission } from '../game/campaign';
 import Panel, { Mode } from './Panel';
 
 interface Props { game: Game; mission?: Mission; onEnd: (r: 'victory' | 'defeat') => void; onQuit: () => void }
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const effectText = (e: EventEffect) => {
+  const out: string[] = [];
+  for (const r of RES) if (e[r] !== undefined) out.push(`${e[r]! >= 0 ? '+' : ''}${e[r]} ${r}`);
+  if (e.morale !== undefined) out.push(`${e.morale >= 0 ? '+' : ''}${e.morale} morale`);
+  if (e.moraleCap !== undefined) out.push(`${e.moraleCap >= 0 ? '+' : ''}${e.moraleCap} morale cap`);
+  if (e.reputation !== undefined) out.push(`${e.reputation >= 0 ? '+' : ''}${e.reputation} reputation`);
+  if (e.loyalty !== undefined) out.push(`${e.loyalty >= 0 ? '+' : ''}${e.loyalty} loyalty`);
+  if (e.intelligence !== undefined) out.push(`${e.intelligence >= 0 ? '+' : ''}${e.intelligence} intelligence`);
+  if (e.missionTimeSeconds !== undefined) out.push(`${e.missionTimeSeconds >= 0 ? '+' : ''}${e.missionTimeSeconds}s mission time`);
+  if (e.recruit?.length) out.push(e.recruit.map(x => `${x.count} ${x.type}`).join(', '));
+  if (e.reinforcements?.length) out.push(`${e.reinforcements.reduce((n, x) => n + x.count, 0)} reinforcements`);
+  if (e.unlockUnit) out.push(`Unlock ${e.unlockUnit}`);
+  if (e.flags) out.push(`Persistent flags: ${Object.keys(e.flags).join(', ')}`);
+  return out.join(' · ');
+};
 
 export default function GameView({ game: g, mission, onEnd, onQuit }: Props) {
   const wrap = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null), mini = useRef<HTMLCanvasElement>(null);
@@ -21,10 +36,41 @@ export default function GameView({ game: g, mission, onEnd, onQuit }: Props) {
   const [dragSel, setDragSel] = useState(() => !(typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)));
   const dragRef = useRef(dragSel); dragRef.current = dragSel;
   const [menu, setMenu] = useState(false), [objOpen, setObjOpen] = useState(true), [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [historicalEvent, setHistoricalEvent] = useState<HistoricalEvent | null>(null);
   const ended = useRef(false), keys = useRef(new Set<string>()), groupSel = useRef(false), snap = useRef<{ sel: number[]; group: boolean }>({ sel: [], group: false });
   const lastTap = useRef({ t: 0, type: '' }), ghostTile = useRef<{ x: number; y: number } | null>(null), idleIdx = useRef(0);
   const bump = useCallback(() => setTick(t => t + 1), []);
   const toast = useCallback((t: string) => { g.msg(t, 'warn'); bump(); }, [g, bump]);
+  const dueHistoricalEvent = () => mission?.historicalEvents?.find(e => {
+    if (g.historicalResolved.has(e.id)) return false;
+    if (e.timing === 'pre_mission') return g.time <= 0.25;
+    if (e.timing === 'in_mission') return !g.result && g.time >= (e.triggerAtSeconds ?? 90);
+    return g.result === 'victory';
+  });
+  const applyEffect = (effect: EventEffect) => {
+    const p = g.players[g.me];
+    for (const res of RES) if (effect[res] !== undefined) p.res[res] += effect[res]!;
+    if (effect.moraleCap !== undefined) for (const u of g.units.values()) if (u.owner === g.me) { u.maxMorale += effect.moraleCap!; u.morale = Math.min(u.maxMorale, u.morale + effect.moraleCap!); }
+    if (effect.morale !== undefined) for (const u of g.units.values()) if (u.owner === g.me) u.morale = Math.max(0, Math.min(u.maxMorale, u.morale + effect.morale!));
+    if (effect.recruit) for (const r of effect.recruit) if (UNITS[r.type]) for (let i = 0; i < r.count; i++) { const s = g.findFreeSpot( [...g.units.values()].find(u => u.owner === g.me)?.x || 8, [...g.units.values()].find(u => u.owner === g.me)?.y || 8 ); g.addUnit(r.type, g.me, s.x, s.y); }
+    if (effect.reinforcements) for (const r of effect.reinforcements) if (UNITS[r.type]) {
+      const delay = r.delaySeconds || 0;
+      g.events.push({ t: g.time + delay, done: false, fn: game => { for (let i = 0; i < r.count; i++) { const s = game.findFreeSpot(8, 8); game.addUnit(r.type, game.me, s.x, s.y); } game.msg(`${r.count} ${UNITS[r.type].name} reinforcements have arrived.`, 'good'); } });
+    }
+    if (effect.unlockUnit) g.historicalFlags[`unlock_unit_${effect.unlockUnit}`] = 1;
+    if (effect.missionTimeSeconds) g.time = Math.max(0, g.time + effect.missionTimeSeconds);
+    for (const key of ['reputation', 'loyalty', 'intelligence'] as const) if (effect[key] !== undefined) g.historicalFlags[key] = (g.historicalFlags[key] || 0) + effect[key]!;
+    if (effect.flags) for (const [key, value] of Object.entries(effect.flags)) g.historicalFlags[key] = value ? 1 : 0;
+    if (g.scenario) g.scenario.flags = { ...g.historicalFlags };
+  };
+  const chooseHistoricalEvent = (choice: EventChoice) => {
+    if (!historicalEvent) return;
+    for (const effect of choice.effects) applyEffect(effect);
+    g.historicalResolved.add(historicalEvent.id);
+    g.paused = false;
+    g.msg(`${historicalEvent.title}: ${choice.label}`, 'good');
+    setHistoricalEvent(null); bump();
+  };
   const setMode = useCallback((m: Mode) => {
     setModeS(m); modeRef.current = m; ui.current.line = null; ghostTile.current = null;
     if (m.kind === 'place') { const r = rr.current!, [x, y] = r.groundAt(r.W / 2, r.H / 2.2), s = BUILDINGS[m.type!].size; setGhost(Math.round(x - s / 2), Math.round(y - s / 2)); } else ui.current.ghost = null;
@@ -71,9 +117,13 @@ export default function GameView({ game: g, mission, onEnd, onQuit }: Props) {
     const tc = [...g.buildings.values()].find(b => b.owner === g.me && b.type === 'townCenter') || [...g.buildings.values()].find(b => b.owner === g.me);
     if (tc) r.centerOn(tc.x + tc.w / 2, tc.y + tc.h / 2); else { const u = [...g.units.values()].find(x => x.owner === g.me); if (u) r.centerOn(u.x, u.y); }
     let last = performance.now(), miniT = 0, hudT = 0, raf = 0;
-    const frame = (now: number) => {
+      const frame = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       g.update(dt);
+      if (!historicalEvent) {
+        const due = dueHistoricalEvent();
+        if (due) { g.paused = true; setHistoricalEvent(due); }
+      }
       const k = keys.current, sp = 700 * dt / r.cam.z;
       if (k.has('arrowleft') || k.has('a')) r.cam.x -= sp; if (k.has('arrowright') || k.has('d')) r.cam.x += sp; if (k.has('arrowup') || k.has('w')) r.cam.y -= sp; if (k.has('arrowdown') || k.has('s')) r.cam.y += sp;
       if (k.size) r.clamp();
@@ -258,6 +308,22 @@ export default function GameView({ game: g, mission, onEnd, onQuit }: Props) {
 
       {g.paused && <div className="pointer-events-none absolute left-1/2 top-1/3 -translate-x-1/2 rounded-xl bg-black/70 px-6 py-3 text-2xl font-bold text-amber-300">⏸ PAUSED</div>}
       {g.result && <div className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-black/55 text-5xl font-black tracking-widest ${g.result === 'victory' ? 'text-amber-300' : 'text-red-400'}`}>{g.result === 'victory' ? '⚔️ VICTORY ⚔️' : '💀 DEFEAT 💀'}</div>}
+
+      {historicalEvent && <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/75 p-3 sm:p-6">
+        <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-amber-500/70 bg-gradient-to-b from-slate-900 to-slate-950 p-4 shadow-2xl sm:p-6">
+          <div className="mb-1 text-center text-[10px] font-bold uppercase tracking-[0.25em] text-amber-400">Historical Decision · {historicalEvent.timing.replace('_', ' ')}</div>
+          <h2 className="text-center text-xl font-black text-amber-200 sm:text-3xl">{historicalEvent.title}</h2>
+          <p className="mx-auto mt-3 max-w-xl text-center text-sm leading-relaxed text-slate-200 sm:text-base">{historicalEvent.description}</p>
+          <div className="mt-5 grid gap-3 md:grid-cols-3">
+            {historicalEvent.choices.map(choice => <button key={choice.id} className="group rounded-xl border border-slate-700 bg-slate-800/90 p-3 text-left transition hover:border-amber-400 hover:bg-slate-700 active:scale-[.98]" onClick={() => chooseHistoricalEvent(choice)}>
+              <div className="font-bold text-amber-100 group-hover:text-amber-300">{choice.label}</div>
+              <div className="mt-2 text-xs leading-relaxed text-slate-300">{choice.description}</div>
+              <div className="mt-3 border-t border-slate-700 pt-2 text-[11px] font-semibold leading-relaxed text-emerald-300">{choice.effects.map(effectText).join(' · ')}</div>
+            </button>)}
+          </div>
+          <div className="mt-4 text-center text-[10px] text-slate-500">The game is paused until you make a decision. Consequences may persist into future missions.</div>
+        </div>
+      </div>}
 
       {/* placement confirm */}
       {mode0 && <div className="pointer-events-auto absolute inset-x-0 bottom-24 flex justify-center gap-2">
