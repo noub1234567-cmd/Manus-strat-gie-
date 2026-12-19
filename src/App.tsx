@@ -17,7 +17,7 @@ export default function App() {
   const [skir, setSkir] = useState<SkirmishSave>(() => loadSkirmish());
   const [key, setKey] = useState(0);
 
-  const startMission = (m: Mission) => { setKey(k => k + 1); setScr({ s: 'play', g: buildMissionGame(m, camp.difficulty), m, key }); };
+  const startMission = (m: Mission) => { setKey(k => k + 1); setScr({ s: 'play', g: buildMissionGame(m, camp.difficulty, camp.flags), m, key }); };
   const startSkirmish = (cfg: SkirmishSave['settings']) => { const ns = { ...skir, settings: cfg }; setSkir(ns); saveSkirmish(ns); setKey(k => k + 1); setScr({ s: 'play', g: buildSkirmish(cfg), cfg, key }); };
 
   if (scr.s === 'menu') return <MainMenu save={camp} onCampaign={() => setScr({ s: 'campaign' })} onSkirmish={() => setScr({ s: 'skirmish' })} onHelp={() => setScr({ s: 'help' })} />;
@@ -32,7 +32,7 @@ export default function App() {
         let bonus: string[] = [];
         if (m && res === 'victory') {
           bonus = g.scenario ? g.scenario.objectives.filter(o => o.optional && o.done).map(o => o.id) : [];
-          setCamp(recordMission(m.id, camp.difficulty, bonus, g.time));
+          setCamp(recordMission(m.id, camp.difficulty, bonus, g.time, g.scenario?.flags || {}));
         }
         if (!m) { const n = { ...skir, wins: skir.wins + (res === 'victory' ? 1 : 0), losses: skir.losses + (res === 'defeat' ? 1 : 0) }; setSkir(n); saveSkirmish(n); }
         setScr({ s: 'result', g, m, bonus, cfg });
