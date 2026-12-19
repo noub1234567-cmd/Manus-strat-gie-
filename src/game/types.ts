@@ -76,7 +76,7 @@ export interface Zone { id: string; name: string; x: number; y: number; r: numbe
 export interface Trap { id: number; x: number; y: number; team: number; revealed: boolean; done: boolean }
 export interface Proj {
   kind: string; x: number; y: number; sx: number; sy: number; tx: number; ty: number; t: number; dur: number; dmg: number;
-  owner: number; team: number; splash: number; pierce: number; tid: number; tk: string; bonus: Record<string, number>; ignore: number;
+  owner: number; team: number; splash: number; pierce: number; tid: number; tk: string; bonus: Record<string, number>; ignore: number; sid?: number;
   fromB: boolean; oil?: boolean; arc: number; atkCls: string; bldM: number; wallM: number; unitM: number; dtype: string;
 }
 export interface Fx { kind: string; x: number; y: number; t: number; dur: number; text?: string; color?: string; r?: number }

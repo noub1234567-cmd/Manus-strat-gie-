@@ -4,6 +4,146 @@ import { setOrder } from './units';
 import { AIConfig, AttachType, Cost, MapSpec, PlayerSetup, Res, T_GRASS, WALKABLE } from './types';
 import { UNITS } from './data';
 
+
+export type HistoricalEventTiming = 'pre_mission' | 'in_mission' | 'post_mission';
+
+export interface EventEffect {
+  gold?: number;
+  food?: number;
+  wood?: number;
+  stone?: number;
+  morale?: number;
+  moraleCap?: number;
+  reputation?: number;
+  loyalty?: number;
+  missionTimeSeconds?: number;
+  intelligence?: number;
+  recruit?: ReadonlyArray<{ type: string; count: number }>;
+  reinforcements?: ReadonlyArray<{ type: string; count: number; delaySeconds?: number }>;
+  unlockUnit?: string;
+  flags?: Readonly<Record<string, boolean>>;
+}
+
+export interface EventChoice {
+  id: string;
+  label: string;
+  description: string;
+  effects: ReadonlyArray<EventEffect>;
+}
+
+export interface HistoricalEvent {
+  id: string;
+  timing: HistoricalEventTiming;
+  title: string;
+  description: string;
+  choices: ReadonlyArray<EventChoice>;
+}
+
+/**
+ * Historical choices are intentionally encoded as persistent flags. A future
+ * mission can check `mercenary_caravan_betrayed` and spawn hostile cavalry or
+ * refuse that faction's surrender, making the confiscation decision matter
+ * beyond the immediate resource gain.
+ */
+export const HISTORICAL_EVENTS: ReadonlyArray<HistoricalEvent> = [
+  {
+    id: 'mercenary_caravan_at_the_crossing',
+    timing: 'pre_mission',
+    title: 'The Mercenary Caravan at the Crossing',
+    description: 'At the river crossing, a hard-bitten caravan of mounted sellswords offers its blades before the battle. Their captain demands a large purse in gold, while his quartermaster watches your wagons with equal interest.',
+    choices: [
+      {
+        id: 'hire_mercenary_cavalry',
+        label: 'Hire the caravan',
+        description: 'Pay the captain and add veteran cavalry to the opening force. The army gains speed and striking power, but the treasury begins the mission dangerously light.',
+        effects: [
+          { gold: -300, morale: 8, recruit: [{ type: 'lightCav', count: 4 }], flags: { mercenary_caravan_hired: true } },
+        ],
+      },
+      {
+        id: 'refuse_mercenary_cavalry',
+        label: 'Refuse their price',
+        description: 'Keep the gold and trust the troops raised under your own banners. You avoid a costly contract, but surrender the chance to overwhelm the enemy early.',
+        effects: [
+          { morale: 3, flags: { mercenary_caravan_refused: true } },
+        ],
+      },
+      {
+        id: 'confiscate_mercenary_supplies',
+        label: 'Seize their supplies',
+        description: 'Declare the caravan contraband, confiscate its horses and provisions, and send the sellswords away humiliated. The immediate windfall is useful, but every mercenary camp in the region will hear of it.',
+        effects: [
+          { gold: 180, food: 220, morale: -12, reputation: -20, flags: { mercenary_caravan_betrayed: true } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fire_at_the_village_granaries',
+    timing: 'in_mission',
+    title: 'Fire at the Nearby Village Granaries',
+    description: `Smoke rises behind the battle line: raiders have reached an allied village and its granaries are burning. Your army can answer the alarm, exploit the enemy's distraction, or take what the flames have not yet consumed.`,
+    choices: [
+      {
+        id: 'relieve_burning_village',
+        label: 'Send a detachment to relieve them',
+        description: 'Break off a detachment and ride to the village. The main attack loses momentum, but the saved villagers will remember who came when the smoke rose.',
+        effects: [
+          { missionTimeSeconds: 45, morale: 20, reinforcements: [{ type: 'spearman', count: 3, delaySeconds: 30 }], unlockUnit: 'marsh_warden', flags: { village_granaries_saved: true, allied_village_support: true } },
+        ],
+      },
+      {
+        id: 'ignore_village_fire',
+        label: 'Ignore the fire and press the attack',
+        description: 'Keep every soldier moving toward the enemy objective. The attack retains its tempo, but the troops watch an allied settlement burn without aid.',
+        effects: [
+          { missionTimeSeconds: -30, morale: -15, loyalty: -8, flags: { village_granaries_abandoned: true } },
+        ],
+      },
+      {
+        id: 'loot_burning_granaries',
+        label: 'Loot what remains',
+        description: 'Strip the surviving stores before the flames consume them. The army receives an immediate supply surge, while allies learn that your protection ends when profit begins.',
+        effects: [
+          { food: 350, gold: 120, morale: -8, reputation: -30, loyalty: -20, flags: { village_granaries_looted: true, regional_reputation_broken: true } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'the_commanders_betrayal_or_pardon',
+    timing: 'post_mission',
+    title: "The Commander's Betrayal or Pardon",
+    description: 'After victory, sealed letters reveal that one of your field commanders contacted the enemy before the battle. He now stands before the war council, asking whether his treason deserves blood, usefulness, or disgrace.',
+    choices: [
+      {
+        id: 'execute_treasonous_commander',
+        label: 'Execute him before the council',
+        description: 'Make treason fatal and unmistakable. The army gains a stricter standard of discipline, but future commanders may fear that mercy has no place in your war council.',
+        effects: [
+          { morale: 8, moraleCap: 15, flags: { strict_military_doctrine: true, commander_executed: true } },
+        ],
+      },
+      {
+        id: 'pardon_as_double_agent',
+        label: 'Pardon him and use him as bait',
+        description: 'Pretend to believe his excuses and send him back as a double agent. The court accepts the risk in exchange for enemy plans and a chance to turn his betrayal against his former contact.',
+        effects: [
+          { intelligence: 2, reinforcements: [{ type: 'scout', count: 2 }], flags: { commander_double_agent: true, enemy_court_infiltrated: true } },
+        ],
+      },
+      {
+        id: 'strip_commander_rank',
+        label: 'Strip his rank and seize his estate',
+        description: 'Leave him alive but powerless. The treasury benefits from confiscated property, while the army sees that even a victor can be publicly dishonoured.',
+        effects: [
+          { gold: 240, morale: -10, loyalty: -5, flags: { commander_stripped: true, commander_estate_confiscated: true } },
+        ],
+      },
+    ],
+  },
+];
+
 type OD = { id: string; text: string; optional?: boolean } & (
   | { k: 'gather'; res: Res; n: number } | { k: 'build'; type: string; n: number } | { k: 'survive'; n: number } | { k: 'kills'; n: number }
   | { k: 'destroy'; tag: string } | { k: 'destroyAll' } | { k: 'protect'; tag: string } | { k: 'capture'; zones: string[] } | { k: 'age'; n: number }

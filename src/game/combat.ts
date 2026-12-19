@@ -149,7 +149,7 @@ function victimsLine(g: Game, p: Proj, max: number) {
 const bonusOf = (p: Proj, u: Unit) => { let b = 0; for (const tag of UNITS[u.type].tags) if (p.bonus[tag]) b += p.bonus[tag]; return b; };
 
 function impact(g: Game, p: Proj) {
-  const src = undefined as Unit | undefined;
+  const src = p.sid ? g.units.get(p.sid) : undefined;
   if (p.pierce > 0) {
     victimsLine(g, p, p.pierce).forEach((v, i) => hurtUnit(g, v.u, (p.dmg + bonusOf(p, v.u)) * [1, 0.75, 0.5][i], p.dtype, p.owner, p.ignore, src));
     g.addFx('hit', p.tx, p.ty, 0.3); return;
@@ -203,7 +203,7 @@ export function fireUnit(g: Game, u: Unit, tgt: Unit | Building, tk: string, ox?
   const base = (d.atk + mod(p, 'atk.' + ck)) * (1 + mod(p, 'dmg.all') + u.aura.atk);
   const bm = base * d.bld * (1 + (ck === 'siege' ? mod(p, 'siegeBld') : 0) + u.aura.bld);
   spawnProj(g, d.proj, x0, y0, lx, ly, {
-    owner: u.owner, team: u.team, dmg: tk === 'u' ? atkDamage(g, u, 'u', tgt) : base * d.vsUnit, splash: d.splash, tid: tgt.id, tk, bonus: d.bonus, ignore: d.ignore,
+    owner: u.owner, team: u.team, sid: u.id, dmg: tk === 'u' ? atkDamage(g, u, 'u', tgt) : base * d.vsUnit, splash: d.splash, tid: tgt.id, tk, bonus: d.bonus, ignore: d.ignore,
     bldM: tk === 'b' && !d.splash ? atkDamage(g, u, 'b', tgt) : d.splash ? bm : 0, wallM: d.wall, dtype: dtypeOf(d) === 'pierce' ? 'pierce' : 'melee', atkCls: ck,
   });
 }
